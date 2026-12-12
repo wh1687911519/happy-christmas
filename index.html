@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>诙赠予的🎄</title>
+<title>🎄 动态圣诞树</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #08020c; touch-action: none; }
@@ -20,7 +20,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #08020c; t
 
 /* 面板 */
 #panel {
-  position: fixed; top: 0; right: 0; height: 100%; width: min(340px, 88vw); z-index: 25;
+  position: fixed; top: 0; right: 0; height: 100%; width: min(340px, 88vw); z-index: 40;
   background: rgba(16,6,22,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-left: 1px solid rgba(255,180,210,.18); color: #f3e6ef;
   transform: translateX(100%); transition: transform .28s ease;
@@ -30,7 +30,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #08020c; t
 #panel header { padding: 14px 16px 10px; font-size: 15px; font-weight: 600; color: #ffd0e4;
   border-bottom: 1px solid rgba(255,180,210,.14); display: flex; justify-content: space-between; align-items: center; }
 #panel header span.close { cursor: pointer; font-size: 20px; color: #b9a0af; }
-#panelBody { flex: 1; overflow-y: auto; padding: 6px 16px 24px; -webkit-overflow-scrolling: touch; }
+#panelBody { flex: 1; overflow-y: auto; padding: 6px 16px 24px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 #panelBody::-webkit-scrollbar { width: 4px; }
 #panelBody::-webkit-scrollbar-thumb { background: rgba(255,180,210,.25); border-radius: 2px; }
 
@@ -57,6 +57,13 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid rgba(255,180,21
   box-shadow: 0 0 4px rgba(0,0,0,.5); flex: none; }
 .themeBtn:active { background: rgba(255,158,198,.3); }
 .themeBtn.active { border-color: #ff9ec6; background: rgba(255,158,198,.28); color: #fff; }
+
+.qGrid { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+.qBtn { padding: 9px 4px; text-align: center; border: 1px solid rgba(255,180,210,.3); border-radius: 8px;
+  background: rgba(255,158,198,.10); color: #ffd0e4; font-size: 13px; cursor: pointer; user-select: none; }
+.qBtn:active { background: rgba(255,158,198,.30); }
+.qBtn.active { border-color: #ff9ec6; background: rgba(255,158,198,.28); color: #fff; }
+.qTip { font-size: 11px; color: #9d8794; line-height: 1.55; margin-top: 7px; }
 
 .btns { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .btns button { flex: 1; min-width: 80px; padding: 10px 0; border: 1px solid rgba(255,180,210,.3); border-radius: 8px;
@@ -318,14 +325,25 @@ function layout(w, h) {
 }
 
 /* ============================================================
-   画布 & DPR 适配（含 Safari 高分屏内存保护）
+   画布 & 画质档位（清晰 / 均衡 / 流畅）
+   - 清晰度由「像素比」决定，流畅度由「粒子数量」决定，两者抢同一份算力
+   - 手机、平板屏小但像素密，默认走「清晰」：按屏幕原生像素比绘制（最多 3 倍），
+     同时把粒子密度降到 60% 左右，用省下来的算力换像素，观感更锐利也不糊
 ============================================================ */
 const canvas = document.getElementById("stage");
 const ctx = canvas.getContext("2d");
-const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+const IS_TOUCH = (navigator.maxTouchPoints||0)>0 ||
+                 (window.matchMedia && window.matchMedia("(pointer:coarse)").matches);
+const QUALITY_PRESETS = [
+  { name:"清晰", cap:3.0, density: IS_TOUCH?0.72:1.00 },
+  { name:"均衡", cap:2.0, density: IS_TOUCH?0.55:0.82 },
+  { name:"流畅", cap:1.6, density: IS_TOUCH?0.35:0.58, noBloom:true },
+];
+let QLV = 0;
+try{ const q=parseInt(localStorage.getItem("xmasTreeQLV"),10); if(q>=0&&q<=2) QLV=q; }catch(e){}
+function Q(){ return QUALITY_PRESETS[QLV] || QUALITY_PRESETS[0]; }
 function fitCanvas() {
-  const maxDpr = isSafari ? 2 : 2;          // 统一卡上限，省内存
-  const dpr = Math.min(window.devicePixelRatio||1, maxDpr);
+  const dpr = Math.min(window.devicePixelRatio||1, Q().cap);
   const w = window.innerWidth, h = window.innerHeight;
   canvas.width  = Math.round(w*dpr);
   canvas.height = Math.round(h*dpr);
@@ -334,6 +352,14 @@ function fitCanvas() {
   ctx.setTransform(dpr,0,0,dpr,0,0);        // 之后按 CSS 像素坐标绘制
   layout(w,h);
   makeSkyTexture();
+}
+function setQuality(v, silent, persist){
+  QLV = Math.max(0, Math.min(2, (v|0)));
+  if(persist!==false){ try{ localStorage.setItem("xmasTreeQLV", QLV); }catch(e){} }
+  fitCanvas();
+  rebuildAll();
+  syncQualityUI();
+  if(!silent) flash("画质档位：" + Q().name);
 }
 
 /* ============================================================
@@ -433,11 +459,16 @@ function buildTreePoints() {
     const r0=Math.hypot(x,z), th0=Math.atan2(z,x);
     pts.push([x,y,z,size,color,app,dur,r0,th0]);
   };
+  // 粒子数量按当前画质档位折算（清晰档用更少、更大的粒子换像素）
+  const DEN=Q().density;
+  const strandN=Math.max(40,Math.round(CFG.strandDots*DEN));
+  const fuzzN  =Math.max(200,Math.round(CFG.fuzzDots*DEN));
+  const groundN=Math.max(150,Math.round(CFG.groundDots*DEN));
   // 螺旋光带
   for(let sd=0;sd<CFG.strandCount;sd++){
     const angleOffset=sd*2*Math.PI/CFG.strandCount;
-    for(let i=0;i<CFG.strandDots;i++){
-      const f=i/(CFG.strandDots-1);
+    for(let i=0;i<strandN;i++){
+      const f=i/(strandN-1);
       const baseR=CFG.baseRadius*Math.pow(1-f,1.05);
       const scallop=1+0.14*Math.sin(f*CFG.spiralTurns*CFG.tiers*0.9);
       const r=baseR*scallop;
@@ -453,7 +484,7 @@ function buildTreePoints() {
     }
   }
   // 树身浮尘
-  for(let _=0;_<CFG.fuzzDots;_++){
+  for(let _=0;_<fuzzN;_++){
     const f=Math.pow(Math.random(),0.8);
     const baseR=CFG.baseRadius*Math.pow(1-f,1.05);
     const r=baseR*(0.55+Math.random()*0.47);
@@ -464,7 +495,7 @@ function buildTreePoints() {
         CFG.vortexStart+Math.random()*0.7, CFG.vortexDuration*(0.85+Math.random()*0.35));
   }
   // 地面星尘
-  for(let _=0;_<CFG.groundDots;_++){
+  for(let _=0;_<groundN;_++){
     const ang=Math.random()*2*Math.PI;
     const rad=Math.pow(Math.random(),0.45)*CFG.baseRadius*CFG.groundRadiusMult;
     const sz=[1.2,1.6][Math.random()<0.5?0:1];
@@ -475,7 +506,7 @@ function buildTreePoints() {
   // 同心星环
   for(let ring=0;ring<CFG.ringCount;ring++){
     const rad=CFG.baseRadius*(0.55+ring*0.21);
-    const n=Math.floor(110+ring*34);
+    const n=Math.max(30,Math.round((110+ring*34)*DEN));
     const app=0.18+(rad/(CFG.baseRadius*CFG.groundRadiusMult))*0.7;
     for(let i=0;i<n;i++){
       const ang=i/n*2*Math.PI+ring*0.42;
@@ -567,6 +598,20 @@ function buildDecos(){
   hang("ball", nBall, 8,12,["#ff7fa8","#ffd166","#8be0a4","#9ad7ff","#ffe8f2","#c9a2ff"]);
   hang("star", nStar, 9,13,["#ffe9a8","#ffd166"]);
   decos.forEach(d=>{ d.bob=Math.random()*6.2832; });
+}
+
+/* 颜色字符串缓存：一帧要拼上万次 rgb()，手机端很吃 CPU；
+   把颜色量化到 4 的倍数后复用字符串，肉眼无差别，帧率更稳 */
+const CSSCOL=new Map();
+function cssRgb(r,g,b){
+  const k=(r<<16)|(g<<8)|b;
+  let s=CSSCOL.get(k);
+  if(s===undefined){
+    s="rgb("+r+","+g+","+b+")";
+    if(CSSCOL.size>8000) CSSCOL.clear();
+    CSSCOL.set(k,s);
+  }
+  return s;
 }
 
 function shadeColor(hex,k){
@@ -769,7 +814,7 @@ function newFlake(fromTop){
 }
 function buildSnow(){
   snow=[];
-  const n=Math.round(CFG.snowCount);
+  const n=Math.max(40,Math.round(CFG.snowCount*Q().density));
   for(let i=0;i<n;i++) snow.push(newFlake(false));
 }
 function updateSnow(dt){
@@ -1408,6 +1453,8 @@ function render(dt){
   drawDecos("back");
 
   // 粒子更新 + 投影 + 分桶
+  // 低画质档粒子变稀疏，稍微提亮补偿，保持树的"分量感"
+  const DBOOST=Math.min(1.3, Math.pow(1/Q().density, 0.25));
   let pi=0;
   for(const pt of points){
     const cur=pi++;
@@ -1451,19 +1498,19 @@ function render(dt){
       const k=(t-CFG.impactTime)*620;
       pulse=1.3*Math.exp(-Math.pow(k-(CFG.treeHeight-y),2)/(2*68*68));
     }
-    const bright=(0.42+0.85*p.dep)*(1+pulse)*fragAlpha;
+    const bright=(0.42+0.85*p.dep)*(1+pulse)*fragAlpha*DBOOST;
     const cr=Math.min(255,(color[0]+255*fresh*0.6)*bright)|0;
     const cg=Math.min(255,(color[1]+255*fresh*0.6)*bright)|0;
     const cb=Math.min(255,(color[2]+255*fresh*0.6)*bright)|0;
     const dsize=Math.max(1,Math.round(size*(0.6+0.8*p.dep)*p.s*(1-shatterEase*0.2)));
     const bi=Math.max(0,Math.min(BUCKETS-1,Math.floor((1-p.dep)*(BUCKETS-1))));
-    buckets[bi].push(p.x,p.y,dsize,cr,cg,cb);
+    buckets[bi].push(p.x,p.y,dsize,cr&0xFC,cg&0xFC,cb&0xFC);   // 量化到 4 的倍数，便于复用颜色字符串
   }
 
   // 按深度从远到近绘制（fillRect 批量，比 arc 快得多）
   for(const b of buckets){
     for(let i=0;i<b.length;i+=6){
-      lctx.fillStyle=`rgb(${b[i+3]},${b[i+4]},${b[i+5]})`;
+      lctx.fillStyle=cssRgb(b[i+3],b[i+4],b[i+5]);
       lctx.fillRect(b[i],b[i+1],b[i+2],b[i+2]);
     }
   }
@@ -1557,8 +1604,8 @@ function render(dt){
   ctx.globalCompositeOperation="source-over";
   ctx.drawImage(layer,0,0,WIDTH,HEIGHT);
 
-  // 泛光后处理：缩小→放大→add 混合
-  if(CFG.glowStrength>0){
+  // 泛光后处理：缩小→放大→add 混合（「流畅」档位关闭泛光省算力）
+  if(CFG.glowStrength>0 && !Q().noBloom){
     bctx.clearRect(0,0,bloom.width,bloom.height);
     bctx.drawImage(layer,0,0,bloom.width,bloom.height);
     // 抠掉照片区域，避免照片被自身泛光洗白
@@ -1626,6 +1673,20 @@ function render(dt){
    主循环 + FPS 限制（兼容高刷屏手机）
 ============================================================ */
 let running=true, lastTs=0, acc=0;
+
+/* 自动降档：连续约 1 秒低于 38fps 就降一档（仅本次会话，不改用户保存的档位） */
+let _fpsEMA=0, _slowN=0, _qHold=0;
+function autoQuality(step){
+  if(step<=0 || step>0.4) return;          // 切后台回来等异常帧不参与统计
+  if(_qHold>0){ _qHold--; return; }
+  const f=1/step;
+  _fpsEMA = _fpsEMA ? _fpsEMA*0.88 + f*0.12 : f;
+  if(_fpsEMA < 38 && QLV < 2){ _slowN++; } else { _slowN=Math.max(0,_slowN-2); }
+  if(_slowN >= 45){
+    _slowN=0; _fpsEMA=0; _qHold=45;
+    setQuality(QLV+1, true, false);        // 静默降档：照片/配置都不动，只调画质
+  }
+}
 function loop(ts){
   requestAnimationFrame(loop);
   if(!lastTs) lastTs=ts;
@@ -1648,6 +1709,7 @@ function loop(ts){
   const slow=SOLO.active ? (1-0.84*soloEase()) : 1;
   render(step*slow);
   fpsCounter(step);
+  autoQuality(step);
 }
 
 /* ============================================================
@@ -1762,6 +1824,10 @@ function setActiveTheme(name){
   document.querySelectorAll(".themeBtn").forEach(b=>
     b.classList.toggle("active", b.dataset.theme===name));
 }
+function syncQualityUI(){
+  document.querySelectorAll(".qBtn").forEach(b=>
+    b.classList.toggle("active", (+b.dataset.q)===QLV));
+}
 
 function rebuildAll(){
   layout(WIDTH,HEIGHT);
@@ -1844,6 +1910,13 @@ function buildPanel(){
     Object.keys(THEMES).map(n=>`<div class="themeBtn" data-theme="${n}"><span class="swatch" style="background:${rgbToHex(THEMES[n].whitePalette[2])}"></span>${n}</div>`).join("")+
     '</div>';
   body.appendChild(tg);
+
+  // 画质档位（清晰 / 均衡 / 流畅）
+  const qg=document.createElement("div"); qg.className="grp";
+  qg.innerHTML='<h4>画面清晰度</h4><div class="qGrid">'+
+    QUALITY_PRESETS.map((p,i)=>`<div class="qBtn" data-q="${i}">${p.name}</div>`).join("")+
+    '</div><div class="qTip">手机、平板默认「清晰」：按屏幕原生像素比绘制，粒子数量相应减少，看起来更锐利。若仍卡顿就往下选，流畅档会关掉泛光。<br>下面各项粒子数量是基准值，实际会按档位折算。</div>';
+  body.appendChild(qg);
   for(const [title,rows] of PANEL_SCHEMA){
     const g=document.createElement("div"); g.className="grp";
     g.innerHTML=`<h4>${title}</h4>`;
@@ -1902,6 +1975,9 @@ function buildPanel(){
   });
   body.querySelectorAll(".themeBtn").forEach(b=>
     b.addEventListener("click",()=>applyTheme(b.dataset.theme)));
+  body.querySelectorAll(".qBtn").forEach(b=>
+    b.addEventListener("click",()=>setQuality(+b.dataset.q)));
+  syncQualityUI();
 
   // 祝福卡片编辑区
   const cg=document.createElement("div"); cg.className="grp";
@@ -2262,8 +2338,15 @@ function fpsCounter(dt){
 /* ============================================================
    启动
 ============================================================ */
-window.addEventListener("resize",()=>{ fitCanvas(); buildSnow(); });
-window.addEventListener("orientationchange",()=>setTimeout(()=>{ fitCanvas(); buildSnow(); },200));
+let _rsT=0;
+function onViewportChange(){
+  fitCanvas();
+  ensureLayers();   // 关键：离屏层尺寸必须跟着画布一起变，否则整屏被拉伸而发虚
+  clearTimeout(_rsT);
+  _rsT=setTimeout(buildSnow,160);
+}
+window.addEventListener("resize",onViewportChange);
+window.addEventListener("orientationchange",()=>setTimeout(onViewportChange,220));
 fitCanvas();
 ensureLayers();
 points=buildTreePoints();
