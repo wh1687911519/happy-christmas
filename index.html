@@ -848,11 +848,11 @@ function drawSnow(){
 }
 
 /* ============================================================
-   背景音乐：Web Audio 实时合成《Jingle Bells》，无外部音频文件
+   背景音乐：优先播放外部 mp3（《雪色的再会》），加载不到时退回合成版
    - 首次用户点击后才启动（浏览器自动播放策略要求）
-   - 音色：三角波 + 轻混响 + 铃铛泛音
+   - 下方 MUSIC_SYNTH 是原来的 Web Audio 实时合成《Jingle Bells》，作兜底
 ============================================================ */
-const MUSIC = (function(){
+const MUSIC_SYNTH = (function(){
   let actx=null, master=null, timer=null, playing=false, nextTime=0, step=0;
   // 简谱 MIDI 音高：0 表示休止
   const N={ C4:60,D4:62,E4:64,F4:65,G4:67,A4:69,B4:71,
@@ -957,6 +957,50 @@ const MUSIC = (function(){
     },
     isPlaying(){ return playing; },
     ready(){ return !!actx; }
+  };
+})();
+
+/* ============================================================
+   音乐播放器：mp3 单曲循环；文件不可用时自动切回上面的合成版
+   曲目可换：把 SRC 换成新的音频地址即可（相对路径或 https 都行）
+============================================================ */
+const MUSIC = (function(){
+  const SRC="./music.mp3";
+  let el=null, broken=false;
+  function node(){
+    if(el) return el;
+    el=new Audio();
+    el.src=SRC;
+    el.loop=true;
+    el.preload="auto";
+    el.volume=Math.max(0,Math.min(1,CFG.musicVol));
+    el.addEventListener("error",()=>{ broken=true; });
+    return el;
+  }
+  return {
+    start(){
+      if(broken){ MUSIC_SYNTH.start(); return; }
+      const a=node();
+      const p=a.play();
+      if(p && p.catch){
+        p.catch(()=>{          // 加载失败/被拦截 → 退回合成音乐，不静默失败
+          broken=true;
+          MUSIC_SYNTH.start();
+          updateMusicBtn();
+        });
+      }
+    },
+    stop(){
+      if(el) { try{ el.pause(); }catch(e){} }
+      MUSIC_SYNTH.stop();
+    },
+    setVol(v){
+      CFG.musicVol=v;
+      if(el) el.volume=Math.max(0,Math.min(1,v));
+      MUSIC_SYNTH.setVol(v);
+    },
+    isPlaying(){ return (!!el && !el.paused) || MUSIC_SYNTH.isPlaying(); },
+    ready(){ return !!el || MUSIC_SYNTH.ready(); }
   };
 })();
 
@@ -1996,6 +2040,7 @@ function buildPanel(){
   // 背景音乐
   const mg=document.createElement("div"); mg.className="grp";
   mg.innerHTML=`<h4>背景音乐</h4>
+    <div class="qTip" style="margin:-2px 0 8px">曲目：《雪色的再会》· HOYO-MiX（单曲循环）</div>
     <label class="chk">开启音乐<input type="checkbox" id="musicOnIn" ${CFG.musicOn?"checked":""}></label>
     <div class="row">
       <label>音量<b data-v="musicVol">${CFG.musicVol}</b></label>
